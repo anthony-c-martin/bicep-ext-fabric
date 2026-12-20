@@ -76,7 +76,7 @@ dotnet test --filter "FullyQualifiedName~FabricRichItemHandlerTests"
 See the [Bicep extension unit testing guide](https://github.com/Azure/bicep/blob/main/docs/experimental/local-deploy-dotnet-unittesting-guide.md)
 for the recommended handler testing approach.
 
-The samples use Bicep 0.50.24 and the local package built above, not a published release. The mapping in `samples/bicepconfig.json` is:
+The samples use Bicep 0.50.24 and the published Fabric extension 0.2.0. To test the local build instead, change the extension mapping in `samples/bicepconfig.json` as shown below:
 
 ```json
 {

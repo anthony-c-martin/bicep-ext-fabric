@@ -61,5 +61,7 @@ jobs:
           FABRIC_GIT_REPOSITORY: example
           FABRIC_TARGET_PRIVATE_LINK_RESOURCE_ID: /subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/example/providers/Microsoft.Storage/storageAccounts/example
         run: |
+          jq '.extensions.fabric = "../bicep-ext-fabric"' samples/bicepconfig.json > samples/local.json
+          mv samples/local.json samples/bicepconfig.json
           bicep lint --pattern './samples/**/*.bicep'
           bicep lint --pattern './samples/**/*.bicepparam'
