@@ -7,7 +7,10 @@ namespace Bicep.Extension.Fabric.Handlers;
 public sealed class ExternalDataShareHandler : FabricResourceHandlerBase<ExternalDataShare, ExternalDataShareIdentifiers>
 {
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
-        => Task.FromResult(GetResponse(request));
+    {
+        _ = ToSdkRecipient(request.Properties.Recipient);
+        return Task.FromResult(GetResponse(request));
+    }
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
@@ -70,15 +73,9 @@ public sealed class ExternalDataShareHandler : FabricResourceHandlerBase<Externa
             {
                 TenantId = ParseOptionalId(recipient.TenantId, "recipient.tenantId"),
             },
-            // The Fabric SDK's ServicePrincipal recipient requires a service principal object ID
-            // (principalId), but the Terraform provider's schema for this resource only exposes
-            // tenant_id/user_principal_name - it has no field for the SP's object ID. This is a gap
-            // versus Terraform: ServicePrincipal recipients cannot be created through this resource
-            // until the Fabric API/SDK exposes (or Terraform documents) how the principal ID is derived.
-            ExternalDataShareRecipientType.ServicePrincipal => throw new ResourceErrorException(
-                "NotSupported",
-                "recipient.type 'ServicePrincipal' is not currently supported: the Fabric SDK requires a service principal object ID that this resource's schema (matching the Terraform provider) does not expose.",
-                "recipient.type"),
+            ExternalDataShareRecipientType.ServicePrincipal => new CoreModels.ExternalDataShareSPRecipient(
+                ParseOptionalId(recipient.PrincipalId, "recipient.principalId") ?? throw new ResourceErrorException("MissingProperty", "recipient.principalId is required for a service principal.", "recipient.principalId"),
+                ParseOptionalId(recipient.TenantId, "recipient.tenantId") ?? throw new ResourceErrorException("MissingProperty", "recipient.tenantId is required for a service principal.", "recipient.tenantId")),
             _ => throw new ResourceErrorException("InvalidProperty", $"Unsupported recipient type '{recipient.Type}'.", "recipient.type"),
         };
 
@@ -100,7 +97,7 @@ public sealed class ExternalDataShareHandler : FabricResourceHandlerBase<Externa
     private static ExternalDataShareRecipient ToModelRecipient(CoreModels.BaseExternalDataShareRecipient recipient)
         => recipient switch
         {
-            CoreModels.ExternalDataShareSPRecipient sp => new ExternalDataShareRecipient { Type = ExternalDataShareRecipientType.ServicePrincipal, TenantId = sp.TenantId.ToString() },
+            CoreModels.ExternalDataShareSPRecipient sp => new ExternalDataShareRecipient { Type = ExternalDataShareRecipientType.ServicePrincipal, PrincipalId = sp.PrincipalId.ToString(), TenantId = sp.TenantId.ToString() },
             CoreModels.ExternalDataShareUserRecipient user => new ExternalDataShareRecipient { Type = ExternalDataShareRecipientType.User, UserPrincipalName = user.UserPrincipalName, TenantId = user.TenantId?.ToString() },
             _ => throw new ResourceErrorException("InvalidResponse", $"Unsupported recipient type '{recipient.GetType().Name}' returned by the Fabric API."),
         };

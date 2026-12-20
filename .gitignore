@@ -399,3 +399,5 @@ FodyWeavers.xsd
 
 # OSX .DS_Store files
 .DS_Store
+
+/bicep-ext-fabric

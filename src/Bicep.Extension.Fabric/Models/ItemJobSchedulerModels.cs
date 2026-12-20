@@ -57,6 +57,9 @@ public class ScheduleConfiguration
     [TypeProperty("The type of the schedule plan", ObjectTypePropertyFlags.Required)]
     public required ScheduleType Type { get; set; }
 
+    [TypeProperty("Windows time zone ID for the schedule's local time slots. Defaults to UTC. Start and end timestamps remain in UTC.")]
+    public string LocalTimeZoneId { get; set; } = "UTC";
+
     [TypeProperty("The start time for this schedule, in UTC using the YYYY-MM-DDTHH:mm:ssZ format", ObjectTypePropertyFlags.Required)]
     public required string StartDateTime { get; set; }
 
@@ -106,6 +109,12 @@ public class ItemJobSchedulerIdentifiers
 [ResourceType("ItemJobScheduler")]
 public class ItemJobScheduler : ItemJobSchedulerIdentifiers
 {
+    [TypeProperty("ID of the schedule to update. Without an ID or manageSingleSchedule each deployment creates a new schedule.", ObjectTypePropertyFlags.WriteOnly)]
+    public string? ExistingId { get; set; }
+
+    [TypeProperty("Manage the only schedule for this item and job type. Fail if multiple schedules exist.", ObjectTypePropertyFlags.WriteOnly)]
+    public bool? ManageSingleSchedule { get; set; }
+
     [TypeProperty("Whether this schedule is enabled", ObjectTypePropertyFlags.Required)]
     public required bool Enabled { get; set; }
 

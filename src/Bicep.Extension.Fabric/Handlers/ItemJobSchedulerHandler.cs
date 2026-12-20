@@ -8,7 +8,27 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
     private const string DateTimeFormat = "yyyy-MM-ddTHH:mm:ssZ";
 
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
-        => Task.FromResult(GetResponse(request));
+    {
+        _ = ResolveScheduleId(request.Properties);
+        _ = ToSdkScheduleConfig(request.Properties.Configuration);
+        return Task.FromResult(GetResponse(request));
+    }
+
+    private static Guid? ResolveScheduleId(ItemJobScheduler properties)
+    {
+        var id = ParseOptionalGuid(properties.Id, "id");
+        var existingId = ParseOptionalGuid(properties.ExistingId, "existingId");
+        if (properties.ManageSingleSchedule == true && existingId.HasValue)
+        {
+            throw new ResourceErrorException("InvalidConfiguration", "Specify either existingId or manageSingleSchedule.", "existingId");
+        }
+        if (id.HasValue && existingId.HasValue && id != existingId)
+        {
+            throw new ResourceErrorException("InvalidIdentifier", "existingId must match the schedule ID.", "existingId");
+        }
+
+        return existingId ?? id;
+    }
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
@@ -19,9 +39,15 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
             var configuration = ToSdkScheduleConfig(request.Properties.Configuration);
             CoreModels.ItemSchedule result;
 
-            if (request.Properties.Id is { } scheduleIdValue)
+            var target = ResolveScheduleId(request.Properties);
+            if (target is null && request.Properties.ManageSingleSchedule == true)
             {
-                var scheduleId = ParseId(scheduleIdValue, "id");
+                target = await FindUnique(client.Core.JobScheduler.ListItemSchedulesAsync(workspaceId, itemId, jobType, cancellationToken: cancellationToken),
+                    _ => true, schedule => schedule.Id, $"schedule for job type '{jobType}'");
+            }
+
+            if (target is { } scheduleId)
+            {
                 var update = new CoreModels.UpdateScheduleRequest(request.Properties.Enabled, configuration);
                 result = (await client.Core.JobScheduler.UpdateItemScheduleAsync(workspaceId, itemId, jobType, scheduleId, update, cancellationToken)).Value;
             }
@@ -71,29 +97,61 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
     {
         var start = ParseDateTime(configuration.StartDateTime, "configuration.startDateTime");
         var end = ParseDateTime(configuration.EndDateTime, "configuration.endDateTime");
+        if (end <= start)
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.endDateTime must be later than startDateTime.", "configuration.endDateTime");
+        }
+
+        var zone = configuration.LocalTimeZoneId;
+        // The extension uses invariant globalization; Fabric resolves Windows zone names.
+        if (string.IsNullOrWhiteSpace(zone) || zone.Contains('/'))
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.localTimeZoneId must be a Windows time zone ID.", "configuration.localTimeZoneId");
+        }
+
+        if (configuration.Interval is < 1 or > 5270400)
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.interval must be between 1 and 5270400.", "configuration.interval");
+        }
+        if (configuration.Times is { } times && (times.Length is < 1 or > 100 || times.Any(time => !TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))))
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.times must contain 1 to 100 times in HH:mm format.", "configuration.times");
+        }
+        if (configuration.Weekdays is { } weekdays && (weekdays.Length is < 1 or > 7 || weekdays.Distinct().Count() != weekdays.Length))
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.weekdays must contain 1 to 7 distinct weekdays.", "configuration.weekdays");
+        }
+        if (configuration.Recurrence is < 1 or > 12)
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.recurrence must be between 1 and 12.", "configuration.recurrence");
+        }
+        if (configuration.Occurrence?.DayOfMonth is < 1 or > 31)
+        {
+            throw new ResourceErrorException("InvalidProperty", "configuration.occurrence.dayOfMonth must be between 1 and 31.", "configuration.occurrence.dayOfMonth");
+        }
 
         return configuration.Type switch
         {
             ScheduleType.Cron => new CoreModels.CronScheduleConfig(
                 start,
                 end,
-                "UTC",
+                zone,
                 configuration.Interval ?? throw new ResourceErrorException("MissingProperty", "configuration.interval is required when configuration.type is Cron.", "configuration.interval")),
             ScheduleType.Daily => new CoreModels.DailyScheduleConfig(
                 start,
                 end,
-                "UTC",
+                zone,
                 configuration.Times ?? throw new ResourceErrorException("MissingProperty", "configuration.times is required when configuration.type is Daily.", "configuration.times")),
             ScheduleType.Weekly => new CoreModels.WeeklyScheduleConfig(
                 start,
                 end,
-                "UTC",
+                zone,
                 configuration.Times ?? throw new ResourceErrorException("MissingProperty", "configuration.times is required when configuration.type is Weekly.", "configuration.times"),
                 (configuration.Weekdays ?? throw new ResourceErrorException("MissingProperty", "configuration.weekdays is required when configuration.type is Weekly.", "configuration.weekdays")).Select(ToSdkDayOfWeek)),
             ScheduleType.Monthly => new CoreModels.MonthlyScheduleConfig(
                 start,
                 end,
-                "UTC",
+                zone,
                 configuration.Recurrence ?? throw new ResourceErrorException("MissingProperty", "configuration.recurrence is required when configuration.type is Monthly.", "configuration.recurrence"),
                 ToSdkOccurrence(configuration.Occurrence ?? throw new ResourceErrorException("MissingProperty", "configuration.occurrence is required when configuration.type is Monthly.", "configuration.occurrence")),
                 configuration.Times ?? throw new ResourceErrorException("MissingProperty", "configuration.times is required when configuration.type is Monthly.", "configuration.times")),
@@ -118,6 +176,7 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
             CoreModels.CronScheduleConfig cron => new ScheduleConfiguration
             {
                 Type = ScheduleType.Cron,
+                LocalTimeZoneId = cron.LocalTimeZoneId,
                 StartDateTime = FormatDateTime(cron.StartDateTime),
                 EndDateTime = FormatDateTime(cron.EndDateTime),
                 Interval = cron.Interval,
@@ -125,6 +184,7 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
             CoreModels.DailyScheduleConfig daily => new ScheduleConfiguration
             {
                 Type = ScheduleType.Daily,
+                LocalTimeZoneId = daily.LocalTimeZoneId,
                 StartDateTime = FormatDateTime(daily.StartDateTime),
                 EndDateTime = FormatDateTime(daily.EndDateTime),
                 Times = [.. daily.Times],
@@ -132,6 +192,7 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
             CoreModels.WeeklyScheduleConfig weekly => new ScheduleConfiguration
             {
                 Type = ScheduleType.Weekly,
+                LocalTimeZoneId = weekly.LocalTimeZoneId,
                 StartDateTime = FormatDateTime(weekly.StartDateTime),
                 EndDateTime = FormatDateTime(weekly.EndDateTime),
                 Times = [.. weekly.Times],
@@ -140,6 +201,7 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
             CoreModels.MonthlyScheduleConfig monthly => new ScheduleConfiguration
             {
                 Type = ScheduleType.Monthly,
+                LocalTimeZoneId = monthly.LocalTimeZoneId,
                 StartDateTime = FormatDateTime(monthly.StartDateTime),
                 EndDateTime = FormatDateTime(monthly.EndDateTime),
                 Times = [.. monthly.Times],
@@ -228,7 +290,7 @@ public sealed class ItemJobSchedulerHandler : FabricResourceHandlerBase<ItemJobS
             };
 
     private static DateTimeOffset ParseDateTime(string value, string target)
-        => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var result)
+        => DateTimeOffset.TryParseExact(value, DateTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var result)
             ? result
             : throw new ResourceErrorException("InvalidProperty", $"'{value}' is not a valid UTC date/time in the YYYY-MM-DDTHH:mm:ssZ format.", target);
 

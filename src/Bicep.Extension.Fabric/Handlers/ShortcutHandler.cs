@@ -2,9 +2,6 @@ using CoreModels = Microsoft.Fabric.Api.Core.Models;
 
 namespace Bicep.Extension.Fabric.Handlers;
 
-// The Fabric API has no update operation for shortcuts (all fields are effectively immutable), so
-// CreateOrUpdate always calls CreateShortcut; the user-specified conflict policy (default Abort,
-// matching Terraform) governs what happens if the shortcut already exists.
 public sealed class ShortcutHandler : FabricResourceHandlerBase<Shortcut, ShortcutIdentifiers>
 {
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
@@ -17,6 +14,31 @@ public sealed class ShortcutHandler : FabricResourceHandlerBase<Shortcut, Shortc
             var itemId = ParseId(request.Properties.ItemId, "itemId");
 
             var create = new CoreModels.CreateShortcutRequest(request.Properties.Path, request.Properties.Name, ToSdkTarget(request.Properties.Target));
+            if (request.Properties.ShortcutConflictPolicy is null or ShortcutConflictPolicy.Abort)
+            {
+                CoreModels.Shortcut? current;
+                try
+                {
+                    current = (await client.Core.OneLakeShortcuts.GetShortcutAsync(workspaceId, itemId, request.Properties.Path, request.Properties.Name, cancellationToken)).Value;
+                }
+                catch (Azure.RequestFailedException exception) when (exception.Status == 404)
+                {
+                    current = null;
+                }
+
+                if (current is not null)
+                {
+                    var properties = ToProperties(current, workspaceId, itemId, request.Properties.ShortcutConflictPolicy);
+                    var target = ToModelTarget(current.Target);
+                    target.Type = request.Properties.Target.Type;
+                    if (System.Text.Json.JsonSerializer.Serialize(target) != System.Text.Json.JsonSerializer.Serialize(request.Properties.Target))
+                    {
+                        throw new ResourceErrorException("IncompatibleChange", "Shortcut target differs. Specify an explicit overwrite policy to replace it.", "target");
+                    }
+
+                    return BuildResponse(request.Type, request.ApiVersion, properties);
+                }
+            }
             var conflictPolicy = request.Properties.ShortcutConflictPolicy is { } policy ? ToSdkConflictPolicy(policy) : (CoreModels.ShortcutConflictPolicy?)null;
 
             var result = (await client.Core.OneLakeShortcuts.CreateShortcutAsync(workspaceId, itemId, create, conflictPolicy, cancellationToken)).Value;

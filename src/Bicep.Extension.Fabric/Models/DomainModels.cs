@@ -10,7 +10,7 @@ public class DomainIdentifiers
 }
 
 // NOTE: Microsoft.Fabric.Api 2.20.0 does not expose a create/update Domain API (only get/list/delete).
-// This resource can therefore only reference (via `id`) and delete an existing domain.
+// Only reference existing domains; this extension never owns them.
 [ResourceType("Domain")]
 public class Domain : DomainIdentifiers
 {

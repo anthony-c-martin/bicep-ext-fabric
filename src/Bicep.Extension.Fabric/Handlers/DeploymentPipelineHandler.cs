@@ -5,16 +5,42 @@ namespace Bicep.Extension.Fabric.Handlers;
 public sealed class DeploymentPipelineHandler : FabricResourceHandlerBase<DeploymentPipeline, DeploymentPipelineIdentifiers>
 {
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
-        => Task.FromResult(GetResponse(request));
+    {
+        ValidateStages(request.Properties.Stages);
+        return Task.FromResult(GetResponse(request));
+    }
+
+    private static void ValidateStages(DeploymentPipelineStage[] stages)
+    {
+        if (stages.Length is < 2 or > 10)
+        {
+            throw new ResourceErrorException("InvalidProperty", "A deployment pipeline requires 2 to 10 stages.", "stages");
+        }
+
+        foreach (var stage in stages)
+        {
+            _ = ParseOptionalGuid(stage.WorkspaceId, "stages.workspaceId");
+        }
+    }
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
         {
+            ValidateStages(request.Properties.Stages);
             CoreModels.DeploymentPipeline result;
 
-            if (request.Properties.Id is { } pipelineIdValue)
+            var id = ParseOptionalGuid(request.Properties.Id, "id") ?? await FindUnique(
+                client.Core.DeploymentPipelines.ListDeploymentPipelinesAsync(cancellationToken: cancellationToken),
+                pipeline => string.Equals(pipeline.DisplayName, request.Properties.DisplayName, StringComparison.OrdinalIgnoreCase),
+                pipeline => pipeline.Id,
+                $"deployment pipeline '{request.Properties.DisplayName}'");
+            if (id is { } pipelineId)
             {
-                var pipelineId = ParseId(pipelineIdValue, "id");
+                var currentStages = await ListStagesOrderedAsync(client, pipelineId, cancellationToken);
+                if (currentStages.Count != request.Properties.Stages.Length)
+                {
+                    throw new ResourceErrorException("NotSupported", $"Cannot change the stage count of an existing deployment pipeline from {currentStages.Count} to {request.Properties.Stages.Length}.", "stages");
+                }
 
                 result = (await client.Core.DeploymentPipelines.UpdateDeploymentPipelineAsync(
                     pipelineId,
@@ -25,7 +51,7 @@ public sealed class DeploymentPipelineHandler : FabricResourceHandlerBase<Deploy
                     },
                     cancellationToken)).Value;
 
-                await SyncStagesAsync(client, pipelineId, request.Properties.Stages, cancellationToken);
+                await SyncStagesAsync(client, pipelineId, request.Properties.Stages, currentStages, cancellationToken);
             }
             else
             {
@@ -74,8 +100,12 @@ public sealed class DeploymentPipelineHandler : FabricResourceHandlerBase<Deploy
         CancellationToken cancellationToken)
     {
         var createdStages = await ListStagesOrderedAsync(client, pipelineId, cancellationToken);
+        if (createdStages.Count != inputStages.Length)
+        {
+            throw new ResourceErrorException("InvalidResponse", $"Fabric returned {createdStages.Count} stages instead of {inputStages.Length}. No workspaces were assigned.", "stages");
+        }
 
-        for (var i = 0; i < inputStages.Length && i < createdStages.Count; i++)
+        for (var i = 0; i < inputStages.Length; i++)
         {
             if (inputStages[i].WorkspaceId is { } workspaceId)
             {
@@ -92,11 +122,10 @@ public sealed class DeploymentPipelineHandler : FabricResourceHandlerBase<Deploy
         Microsoft.Fabric.Api.FabricClient client,
         Guid pipelineId,
         DeploymentPipelineStage[] inputStages,
+        List<CoreModels.DeploymentPipelineStage> currentStages,
         CancellationToken cancellationToken)
     {
-        var currentStages = await ListStagesOrderedAsync(client, pipelineId, cancellationToken);
-
-        for (var i = 0; i < inputStages.Length && i < currentStages.Count; i++)
+        for (var i = 0; i < inputStages.Length; i++)
         {
             var input = inputStages[i];
             var current = currentStages[i];

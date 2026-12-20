@@ -8,11 +8,23 @@ namespace Bicep.Extension.Fabric.Handlers;
 public sealed class TenantSettingHandler : FabricResourceHandlerBase<TenantSetting, TenantSettingIdentifiers>
 {
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
-        => Task.FromResult(GetResponse(request));
+    {
+        ValidateDeleteBehaviour(request.Properties);
+        return Task.FromResult(GetResponse(request));
+    }
+
+    private static void ValidateDeleteBehaviour(TenantSetting properties)
+    {
+        if (properties.DeleteBehaviour is not (null or TenantSettingDeleteBehaviour.NoChange))
+        {
+            throw new ResourceErrorException("NotSupported", "Only NoChange is supported for deleteBehaviour. Set enabled to false to disable the setting explicitly.", "deleteBehaviour");
+        }
+    }
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
         {
+            ValidateDeleteBehaviour(request.Properties);
             var settingName = request.Properties.SettingName;
             var update = ToSdkUpdateRequest(request.Properties);
 

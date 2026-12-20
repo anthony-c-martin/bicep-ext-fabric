@@ -10,37 +10,84 @@ public abstract class FabricResourceHandlerBase<TProperties, TIdentifiers> : Typ
     where TProperties : class
     where TIdentifiers : class
 {
+    internal FabricClientFactory ClientFactory { get; init; } = FabricClientFactory.Shared;
+
+    protected static void ValidateAuthentication(Configuration config)
+    {
+        if (config.AccessToken is not null && (string.IsNullOrWhiteSpace(config.AccessToken) || config.UseDefaultAzureCredential == true)
+            || config.AccessToken is null && config.UseDefaultAzureCredential == false)
+        {
+            throw new ResourceErrorException("InvalidConfiguration", "Supply a nonempty accessToken or use DefaultAzureCredential, not both.");
+        }
+    }
+
+    protected static async Task<Guid?> FindUnique<T>(IAsyncEnumerable<T> candidates, Func<T, bool> matches, Func<T, Guid?> id, string description)
+    {
+        Guid? found = null;
+        await foreach (var candidate in candidates)
+        {
+            if (!matches(candidate))
+            {
+                continue;
+            }
+
+            var current = id(candidate) ?? throw new ResourceErrorException("InvalidResponse", $"Missing ID for {description}.");
+            if (found is not null && found != current)
+            {
+                throw new ResourceErrorException("AmbiguousResource", $"Multiple matches for {description}. Specify a unique target before deploying.");
+            }
+
+            found = current;
+        }
+
+        return found;
+    }
+
     protected async Task<ResourceResponse> HandleRequest(
         ResourceBase resource,
         Func<FabricClient, Task<ResourceResponse>> operation)
     {
         try
         {
-            return await operation(new FabricClient(resource.Config.AccessToken));
+            ValidateAuthentication(resource.Config);
+            FabricClient client;
+            try
+            {
+                client = ClientFactory.Create(resource.Config);
+            }
+            catch (ArgumentException) when (resource.Config.AccessToken is not null)
+            {
+                throw new ResourceErrorException("AuthenticationFailed", "Provide a valid Fabric access token.", "accessToken");
+            }
+            return await operation(client);
+        }
+        catch (Azure.Identity.AuthenticationFailedException)
+        {
+            throw new ResourceErrorException("AuthenticationFailed", "Check the Azure login or workload identity used to access Fabric.");
         }
         catch (RequestFailedException exception)
         {
-            throw new ResourceErrorException(
-                exception.ErrorCode ?? "FabricApiError",
-                exception.Message);
+            var code = exception.Status switch
+            {
+                401 => "AuthenticationFailed",
+                403 => "AuthorizationFailed",
+                404 => "ResourceNotFound",
+                408 or 504 => "OperationTimedOut",
+                0 or 429 or >= 500 => "ServiceUnavailable",
+                _ => exception.ErrorCode ?? "FabricApiError",
+            };
+            var requestId = exception.GetRawResponse()?.Headers.TryGetValue("x-ms-request-id", out var value) == true ? value : null;
+            throw new ResourceErrorException(code, $"Fabric request failed (HTTP {exception.Status}, {exception.ErrorCode ?? code})."
+                + (requestId is null ? "" : $" Request ID: {requestId}."));
         }
-        catch (ResourceErrorException)
+        catch (TimeoutException)
         {
-            throw;
+            throw new ResourceErrorException("OperationTimedOut", "Fabric did not complete the operation in time. Verify its status before retrying.");
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is HttpRequestException ||
+            exception is AggregateException aggregate && aggregate.Flatten().InnerExceptions.All(e => e is RequestFailedException or HttpRequestException or TimeoutException))
         {
-            throw new ResourceErrorException(
-                "UnhandledException",
-                exception.Message,
-                details:
-                [
-                    new ErrorDetail
-                    {
-                        Code = exception.GetType().Name,
-                        Message = exception.ToString(),
-                    }
-                ]);
+            throw new ResourceErrorException("ServiceUnavailable", "Cannot reach Fabric. Check connectivity and retry.");
         }
     }
 

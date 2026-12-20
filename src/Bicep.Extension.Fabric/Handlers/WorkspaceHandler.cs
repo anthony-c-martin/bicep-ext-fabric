@@ -6,26 +6,48 @@ namespace Bicep.Extension.Fabric.Handlers;
 
 public class WorkspaceHandler : FabricResourceHandlerBase<FabricWorkspace, WorkspaceIdentifiers>
 {
+    private static void Validate(ResourceRequest request)
+    {
+        ValidateAuthentication(request.Config);
+        ParseOptionalGuid(request.Properties.ExistingId, "existingId");
+        ParseOptionalGuid(request.Properties.CapacityId, "capacityId");
+        ParseOptionalGuid(request.Properties.DomainId, "domainId");
+    }
+
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
-        => Task.FromResult(GetResponse(request));
+    {
+        Validate(request);
+        return Task.FromResult(GetResponse(request));
+    }
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
         {
+            Validate(request);
             Guid workspaceId;
+            var hasIdentity = false;
 
-            if (request.Properties.Id is { } workspaceIdValue)
+            var existing = ParseOptionalGuid(request.Properties.ExistingId ?? request.Properties.Id, "existingId")
+                ?? await FindUnique(client.Core.Workspaces.ListWorkspacesAsync(cancellationToken: cancellationToken),
+                    w => string.Equals(w.DisplayName, request.Properties.DisplayName, StringComparison.OrdinalIgnoreCase),
+                    w => w.Id, $"workspace '{request.Properties.DisplayName}'");
+            if (existing is { } existingId)
             {
-                workspaceId = ParseGuid(workspaceIdValue, "id");
+                workspaceId = existingId;
+                var current = (await client.Core.Workspaces.GetWorkspaceAsync(workspaceId, cancellationToken: cancellationToken)).Value;
+                hasIdentity = current.WorkspaceIdentity is not null;
                 var update = new UpdateWorkspaceRequest
                 {
                     DisplayName = request.Properties.DisplayName,
                     Description = request.Properties.Description,
                 };
 
-                await client.Core.Workspaces.UpdateWorkspaceAsync(workspaceId, update, cancellationToken);
+                if (current.DisplayName != update.DisplayName || update.Description is not null && current.Description != update.Description)
+                {
+                    await client.Core.Workspaces.UpdateWorkspaceAsync(workspaceId, update, cancellationToken);
+                }
 
-                if (request.Properties.CapacityId is { } capacityId)
+                if (request.Properties.CapacityId is { } capacityId && current.CapacityId != ParseGuid(capacityId, "capacityId"))
                 {
                     await client.Core.Workspaces.AssignToCapacityAsync(
                         workspaceId,
@@ -33,7 +55,7 @@ public class WorkspaceHandler : FabricResourceHandlerBase<FabricWorkspace, Works
                         cancellationToken);
                 }
 
-                if (request.Properties.DomainId is { } domainId)
+                if (request.Properties.DomainId is { } domainId && current.DomainId != ParseGuid(domainId, "domainId"))
                 {
                     await client.Core.Workspaces.AssignToDomainAsync(
                         workspaceId,
@@ -53,7 +75,7 @@ public class WorkspaceHandler : FabricResourceHandlerBase<FabricWorkspace, Works
                 workspaceId = (await client.Core.Workspaces.CreateWorkspaceAsync(create, cancellationToken)).Value.Id;
             }
 
-            if (request.Properties.Identity is not null)
+            if (!hasIdentity && request.Properties.Identity is not null)
             {
                 await ProvisionIdentityAsync(client, workspaceId, cancellationToken);
             }
@@ -97,7 +119,10 @@ public class WorkspaceHandler : FabricResourceHandlerBase<FabricWorkspace, Works
         }
         catch (Azure.RequestFailedException exception) when (exception.Status == 409)
         {
-            // The workspace identity already exists.
+            if ((await client.Core.Workspaces.GetWorkspaceAsync(workspaceId, cancellationToken: cancellationToken)).Value.WorkspaceIdentity is null)
+            {
+                throw;
+            }
         }
     }
 

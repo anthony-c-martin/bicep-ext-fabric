@@ -13,9 +13,11 @@ public sealed class GatewayRoleAssignmentHandler : FabricResourceHandlerBase<Gat
             var gatewayId = ParseId(request.Properties.GatewayId, "gatewayId");
             CoreModels.GatewayRoleAssignment result;
 
-            if (request.Properties.Id is { } assignmentIdValue)
+            var principalId = ParseId(request.Properties.Principal.Id, "principal.id");
+            var existing = await FindUnique(client.Core.Gateways.ListGatewayRoleAssignmentsAsync(gatewayId, cancellationToken: cancellationToken),
+                a => a.Principal.Id == principalId, a => a.Id, "gateway role assignment");
+            if (existing is { } assignmentId)
             {
-                var assignmentId = ParseId(assignmentIdValue, "id");
                 result = (await client.Core.Gateways.UpdateGatewayRoleAssignmentAsync(
                     gatewayId,
                     assignmentId,

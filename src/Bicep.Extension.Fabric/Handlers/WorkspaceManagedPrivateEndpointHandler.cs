@@ -10,15 +10,24 @@ public sealed class WorkspaceManagedPrivateEndpointHandler : FabricResourceHandl
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
         {
-            if (request.Properties.Id is not null)
+            var workspaceId = ParseId(request.Properties.WorkspaceId, "workspaceId");
+            var target = ParseOptionalGuid(request.Properties.Id, "id")
+                ?? await FindUnique(client.Core.ManagedPrivateEndpoints.ListWorkspaceManagedPrivateEndpointsAsync(workspaceId, cancellationToken: cancellationToken),
+                    e => string.Equals(e.Name, request.Properties.Name, StringComparison.OrdinalIgnoreCase), e => e.Id, "managed private endpoint");
+            if (target is { } endpointId)
             {
+                var existing = (await client.Core.ManagedPrivateEndpoints.GetWorkspaceManagedPrivateEndpointAsync(workspaceId, endpointId, cancellationToken)).Value;
+                if (string.Equals(existing.TargetPrivateLinkResourceId, request.Properties.TargetPrivateLinkResourceId, StringComparison.OrdinalIgnoreCase)
+                    && (request.Properties.TargetSubresourceType is null || existing.TargetSubresourceType == request.Properties.TargetSubresourceType))
+                {
+                    return BuildResponse(request.Type, request.ApiVersion, ToProperties(existing, workspaceId, request.Properties.RequestMessage));
+                }
+
                 // The Fabric API has no update operation for Managed Private Endpoints; any property change requires delete + recreate.
                 throw new ResourceErrorException(
                     "UpdateNotSupported",
                     "Updating a Workspace Managed Private Endpoint is not supported by the Fabric API. Delete and recreate the resource instead.");
             }
-
-            var workspaceId = ParseId(request.Properties.WorkspaceId, "workspaceId");
 
             var create = new CoreModels.CreateManagedPrivateEndpointRequest(request.Properties.Name, request.Properties.TargetPrivateLinkResourceId)
             {

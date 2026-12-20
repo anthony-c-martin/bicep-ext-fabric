@@ -119,7 +119,7 @@ public sealed class FabricSchedulingTenantGitHandlerTests
         {
             settingName = "ExampleSetting",
             enabled = true,
-            deleteBehaviour = "Disable",
+            deleteBehaviour = "NoChange",
             enabledSecurityGroups = new[] { new { graphId } },
             properties = new[] { new { name = "MaxRows", type = "Integer", value = "100" } },
         });
@@ -127,7 +127,7 @@ public sealed class FabricSchedulingTenantGitHandlerTests
         var properties = response.ResourceProperties();
         Assert.AreEqual("ExampleSetting", properties.GetProperty("settingName").GetString());
         Assert.IsTrue(properties.GetProperty("enabled").GetBoolean());
-        Assert.AreEqual("disable", properties.GetProperty("deleteBehaviour").GetString());
+        Assert.AreEqual("noChange", properties.GetProperty("deleteBehaviour").GetString());
         Assert.AreEqual(graphId, properties.GetProperty("enabledSecurityGroups")[0].GetProperty("graphId").GetString());
         Assert.AreEqual("integer", properties.GetProperty("properties")[0].GetProperty("type").GetString());
     }

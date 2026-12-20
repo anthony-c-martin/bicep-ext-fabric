@@ -33,7 +33,7 @@ resource archiveFolder 'Folder' = {
   parentFolderId: reportsFolder.id!
 }
 
-resource domain 'Domain' = {
+resource domain 'Domain' existing = {
   id: domainId
 }
 

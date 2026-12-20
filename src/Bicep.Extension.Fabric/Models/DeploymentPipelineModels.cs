@@ -18,7 +18,7 @@ public class DeploymentPipeline : DeploymentPipelineIdentifiers
     [TypeProperty("The Deployment Pipeline description")]
     public string? Description { get; set; }
 
-    [TypeProperty("The deployment pipeline stages, ordered from earliest to latest. Must contain between 2 and 10 stages.", ObjectTypePropertyFlags.Required)]
+    [TypeProperty("The deployment pipeline stages, ordered from earliest to latest. Must contain between 2 and 10 stages. The stage count cannot change after creation.", ObjectTypePropertyFlags.Required)]
     public required DeploymentPipelineStage[] Stages { get; set; }
 }
 

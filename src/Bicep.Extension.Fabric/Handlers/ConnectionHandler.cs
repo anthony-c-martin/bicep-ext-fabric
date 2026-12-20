@@ -5,16 +5,79 @@ namespace Bicep.Extension.Fabric.Handlers;
 public sealed class ConnectionHandler : FabricResourceHandlerBase<Connection, ConnectionIdentifiers>
 {
     protected override Task<ResourceResponse> Preview(ResourceRequest request, CancellationToken cancellationToken)
-        => Task.FromResult(GetResponse(request));
+    {
+        _ = ValidateScope(request.Properties);
+        var details = request.Properties.CredentialDetails;
+        request.Properties.CredentialDetails = new ConnectionCredentialDetails
+        {
+            CredentialType = details.CredentialType,
+            ConnectionEncryption = details.ConnectionEncryption,
+            SingleSignOnType = details.SingleSignOnType,
+            SkipTestConnection = details.SkipTestConnection,
+        };
+        return Task.FromResult(GetResponse(request));
+    }
+
+    private static Guid? ValidateScope(Connection properties)
+    {
+        if (properties.CredentialDetails.CredentialType == ConnectionCredentialType.OAuth2)
+        {
+            throw new ResourceErrorException("NotSupported", "OAuth2 connections are read-only.", "credentialDetails.credentialType");
+        }
+        if (properties.ConnectivityType == ConnectionConnectivityType.VirtualNetworkGateway)
+        {
+            if (properties.AllowConnectionUsageInGateway.HasValue || properties.AllowUsageInUserControlledCode.HasValue)
+            {
+                throw new ResourceErrorException("InvalidProperty", "allowConnectionUsageInGateway and allowUsageInUserControlledCode apply only to ShareableCloud connections.", "connectivityType");
+            }
+            return ParseOptionalGuid(properties.GatewayId, "gatewayId") ?? throw new ResourceErrorException("MissingProperty", "gatewayId is required for a virtual network gateway connection.", "gatewayId");
+        }
+        if (properties.GatewayId is not null)
+        {
+            throw new ResourceErrorException("InvalidProperty", "gatewayId cannot be set for ShareableCloud connections.", "gatewayId");
+        }
+        return null;
+    }
+
+    private static bool MatchesScope(CoreModels.Connection connection, ConnectionConnectivityType type, Guid? gatewayId)
+        => type switch
+        {
+            ConnectionConnectivityType.ShareableCloud => connection is CoreModels.ShareableCloudConnection,
+            ConnectionConnectivityType.VirtualNetworkGateway => connection is CoreModels.VirtualNetworkGatewayConnection && connection.GatewayId == gatewayId,
+            _ => false,
+        };
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
         {
             CoreModels.Connection result;
 
-            if (request.Properties.Id is { } idValue)
+            var properties = request.Properties;
+            var gatewayId = ValidateScope(properties);
+            var id = ParseOptionalGuid(properties.Id, "id") ?? await FindUnique(
+                client.Core.Connections.ListConnectionsAsync(cancellationToken: cancellationToken),
+                connection => MatchesScope(connection, properties.ConnectivityType, gatewayId)
+                    && string.Equals(connection.DisplayName, properties.DisplayName, StringComparison.OrdinalIgnoreCase),
+                connection => connection.Id,
+                $"connection '{properties.DisplayName}'");
+
+            if (id is { } connectionId)
             {
-                var connectionId = ParseId(idValue, "id");
+                var current = (await client.Core.Connections.GetConnectionAsync(connectionId, cancellationToken)).Value;
+                if (!MatchesScope(current, properties.ConnectivityType, gatewayId))
+                {
+                    throw new ResourceErrorException("NotSupported", "Cannot change a connection's connectivityType or gatewayId.", "connectivityType");
+                }
+                if (properties.ConnectionDetails.Type != current.ConnectionDetails.Type
+                    || !string.IsNullOrEmpty(properties.ConnectionDetails.CreationMethod)
+                    || properties.ConnectionDetails.Parameters is not null)
+                {
+                    throw new ResourceErrorException("NotSupported", "Cannot change connectionDetails. Keep the original type and omit creationMethod and parameters on updates; Fabric cannot verify or update them.", "connectionDetails");
+                }
+                if (properties.AllowUsageInUserControlledCode is { } allow && current is CoreModels.ShareableCloudConnection cloud && cloud.AllowUsageInUserControlledCode != allow)
+                {
+                    throw new ResourceErrorException("NotSupported", "Cannot change allowUsageInUserControlledCode after creation.", "allowUsageInUserControlledCode");
+                }
                 result = (await client.Core.Connections.UpdateConnectionAsync(
                     connectionId,
                     ToSdkUpdateRequest(request.Properties),
@@ -67,7 +130,7 @@ public sealed class ConnectionHandler : FabricResourceHandlerBase<Connection, Co
             _ => throw new ResourceErrorException("InvalidProperty", $"Unsupported connectivity type '{properties.ConnectivityType}'.", "connectivityType"),
         };
 
-        request.PrivacyLevel = properties.PrivacyLevel is { } privacyLevel ? ToSdkPrivacyLevel(privacyLevel) : null;
+        request.PrivacyLevel = properties.PrivacyLevel is { } privacyLevel ? ToSdkPrivacyLevel(privacyLevel) : (CoreModels.PrivacyLevel?)null;
         return request;
     }
 
@@ -91,12 +154,16 @@ public sealed class ConnectionHandler : FabricResourceHandlerBase<Connection, Co
             _ => throw new ResourceErrorException("InvalidProperty", $"Unsupported connectivity type '{properties.ConnectivityType}'.", "connectivityType"),
         };
 
-        request.PrivacyLevel = properties.PrivacyLevel is { } privacyLevel ? ToSdkPrivacyLevel(privacyLevel) : null;
+        request.PrivacyLevel = properties.PrivacyLevel is { } privacyLevel ? ToSdkPrivacyLevel(privacyLevel) : (CoreModels.PrivacyLevel?)null;
         return request;
     }
 
     private static CoreModels.CreateConnectionDetails ToSdkCreateConnectionDetails(ConnectionDetailsModel details)
     {
+        if (string.IsNullOrWhiteSpace(details.CreationMethod))
+        {
+            throw new ResourceErrorException("MissingProperty", "connectionDetails.creationMethod is required when creating a connection.", "connectionDetails.creationMethod");
+        }
         var parameters = (details.Parameters ?? []).Select(ToSdkConnectionDetailsParameter);
         return new CoreModels.CreateConnectionDetails(details.Type, details.CreationMethod, parameters);
     }
@@ -137,8 +204,8 @@ public sealed class ConnectionHandler : FabricResourceHandlerBase<Connection, Co
     private static CoreModels.CreateCredentialDetails ToSdkCreateCredentialDetails(ConnectionCredentialDetails details)
         => new(ToSdkCredentials(details))
         {
-            ConnectionEncryption = details.ConnectionEncryption is { } encryption ? ToSdkEncryption(encryption) : null,
-            SingleSignOnType = details.SingleSignOnType is { } sso ? ToSdkSingleSignOnType(sso) : null,
+            ConnectionEncryption = details.ConnectionEncryption is { } encryption ? ToSdkEncryption(encryption) : (CoreModels.ConnectionEncryption?)null,
+            SingleSignOnType = details.SingleSignOnType is { } sso ? ToSdkSingleSignOnType(sso) : (CoreModels.SingleSignOnType?)null,
             SkipTestConnection = details.SkipTestConnection,
         };
 
@@ -146,8 +213,8 @@ public sealed class ConnectionHandler : FabricResourceHandlerBase<Connection, Co
         => new()
         {
             Credentials = ToSdkCredentials(details),
-            ConnectionEncryption = details.ConnectionEncryption is { } encryption ? ToSdkEncryption(encryption) : null,
-            SingleSignOnType = details.SingleSignOnType is { } sso ? ToSdkSingleSignOnType(sso) : null,
+            ConnectionEncryption = details.ConnectionEncryption is { } encryption ? ToSdkEncryption(encryption) : (CoreModels.ConnectionEncryption?)null,
+            SingleSignOnType = details.SingleSignOnType is { } sso ? ToSdkSingleSignOnType(sso) : (CoreModels.SingleSignOnType?)null,
             SkipTestConnection = details.SkipTestConnection,
         };
 
@@ -271,8 +338,7 @@ public sealed class ConnectionHandler : FabricResourceHandlerBase<Connection, Co
             nameof(ConnectionCredentialType.Windows) => ConnectionCredentialType.Windows,
             nameof(ConnectionCredentialType.WindowsWithoutImpersonation) => ConnectionCredentialType.WindowsWithoutImpersonation,
             nameof(ConnectionCredentialType.WorkspaceIdentity) => ConnectionCredentialType.WorkspaceIdentity,
-            // OAuth2 is a valid Fabric API value, but is explicitly unsupported by this resource (matching the
-            // Terraform provider, which documents that OAuth2 credentials are not supported).
+            nameof(ConnectionCredentialType.OAuth2) => ConnectionCredentialType.OAuth2,
             var other => throw new ResourceErrorException("InvalidResponse", $"Unsupported credential type '{other}' returned by the Fabric API."),
         };
 

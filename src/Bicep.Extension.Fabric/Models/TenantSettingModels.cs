@@ -12,9 +12,6 @@ public enum TenantSettingPropertyType
     Url,
 }
 
-// There is no Fabric API to delete/reset a tenant setting; DeleteBehaviour controls what this
-// handler does locally when the resource is removed from a Bicep deployment (mirroring the
-// Terraform provider's `delete_behaviour` field, which is also not sent to the API).
 public enum TenantSettingDeleteBehaviour
 {
     NoChange,
@@ -63,7 +60,7 @@ public class TenantSetting : TenantSettingIdentifiers
     [TypeProperty("Whether the tenant setting can be delegated to a workspace admin")]
     public bool? DelegateToWorkspace { get; set; }
 
-    [TypeProperty("Whether the tenant setting is disabled when this resource is deleted. Defaults to NoChange. NOTE: not currently enforced - the resource handler framework does not pass properties to Delete, so this value cannot be read at delete time; the setting is always left unchanged")]
+    [TypeProperty("Only NoChange (the default) is supported. Deletion leaves the setting unchanged. Disable is rejected; deploy enabled: false instead.")]
     public TenantSettingDeleteBehaviour? DeleteBehaviour { get; set; }
 
     [TypeProperty("A list of enabled security groups")]

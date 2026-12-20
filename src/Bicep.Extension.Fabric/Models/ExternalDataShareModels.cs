@@ -25,6 +25,9 @@ public class ExternalDataShareRecipient
     [TypeProperty("The user principal name of the recipient. Required when type is User")]
     public string? UserPrincipalName { get; set; }
 
+    [TypeProperty("The Microsoft Entra object ID of the recipient service principal. Required when type is ServicePrincipal")]
+    public string? PrincipalId { get; set; }
+
     [TypeProperty("The tenant ID of the recipient. Required when type is ServicePrincipal, optional when type is User")]
     public string? TenantId { get; set; }
 }

@@ -9,12 +9,7 @@ public sealed class DomainHandler : FabricResourceHandlerBase<FabricDomain, Doma
         => Task.FromResult(GetResponse(request));
 
     protected override Task<ResourceResponse> CreateOrUpdate(ResourceRequest request, CancellationToken cancellationToken)
-        => HandleRequest(request, async client =>
-        {
-            var result = (await client.Core.Domains.GetDomainAsync(ParseId(request.Properties.Id, "id"), cancellationToken)).Value;
-
-            return BuildResponse(request.Type, request.ApiVersion, ToProperties(result));
-        });
+        => throw new ResourceErrorException("ReadOnlyResource", "Declare Domain as an existing resource.");
 
     protected override Task<ResourceResponse> Get(ReferenceRequest request, CancellationToken cancellationToken)
         => HandleRequest(request, async client =>
@@ -24,11 +19,7 @@ public sealed class DomainHandler : FabricResourceHandlerBase<FabricDomain, Doma
         });
 
     protected override Task<ResourceResponse> Delete(ReferenceRequest request, CancellationToken cancellationToken)
-        => HandleRequest(request, async client =>
-        {
-            await client.Admin.Domains.DeleteDomainAsync(ParseId(request.Identifiers.Id, "id"), cancellationToken);
-            return GetResponse(request, properties: null);
-        });
+        => throw new ResourceErrorException("ReadOnlyResource", "Referenced domains cannot be deleted by this extension.");
 
     protected override DomainIdentifiers GetIdentifiers(FabricDomain properties)
         => new() { Id = properties.Id };

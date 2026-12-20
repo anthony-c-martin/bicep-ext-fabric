@@ -27,9 +27,25 @@ public sealed class GatewayHandler : FabricResourceHandlerBase<Gateway, GatewayI
             var inactivityMinutesBeforeSleep = request.Properties.InactivityMinutesBeforeSleep
                 ?? throw new ResourceErrorException("MissingProperty", "'inactivityMinutesBeforeSleep' is required for a VirtualNetwork gateway.", "inactivityMinutesBeforeSleep");
 
-            if (request.Properties.Id is { } idValue)
+            var existing = ParseOptionalGuid(request.Properties.Id, "id")
+                ?? await FindUnique(client.Core.Gateways.ListGatewaysAsync(cancellationToken: cancellationToken),
+                    g => g is CoreModels.VirtualNetworkGateway v && string.Equals(v.DisplayName, displayName, StringComparison.OrdinalIgnoreCase),
+                    g => g.Id, "virtual network gateway");
+            if (existing is { } gatewayId)
             {
-                var gatewayId = ParseGuid(idValue, "id");
+                if (request.Properties.VirtualNetworkAzureResource is { } desired)
+                {
+                    var gateway = (await client.Core.Gateways.GetGatewayAsync(gatewayId, cancellationToken)).Value;
+                    if (gateway is not CoreModels.VirtualNetworkGateway { VirtualNetworkAzureResource: { } network }
+                        || network.SubscriptionId != ParseGuid(desired.SubscriptionId, "virtualNetworkAzureResource.subscriptionId")
+                        || !string.Equals(network.ResourceGroupName, desired.ResourceGroupName, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(network.VirtualNetworkName, desired.VirtualNetworkName, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(network.SubnetName, desired.SubnetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ResourceErrorException("IncompatibleChange", "Cannot change the gateway network.", "virtualNetworkAzureResource");
+                    }
+                }
+
                 var update = new CoreModels.UpdateVirtualNetworkGatewayRequest
                 {
                     DisplayName = displayName,

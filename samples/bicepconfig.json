@@ -7,7 +7,7 @@
     "ociEnabled": true
   },
   "extensions": {
-    "fabric": "br:ghcr.io/anthony-c-martin/bicep-ext-fabric:0.0.1"
+    "fabric": "../bicep-ext-fabric"
   },
   "implicitExtensions": []
 }

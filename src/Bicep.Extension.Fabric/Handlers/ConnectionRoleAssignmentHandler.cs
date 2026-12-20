@@ -13,9 +13,11 @@ public sealed class ConnectionRoleAssignmentHandler : FabricResourceHandlerBase<
             var connectionId = ParseId(request.Properties.ConnectionId, "connectionId");
             CoreModels.ConnectionRoleAssignment result;
 
-            if (request.Properties.Id is { } assignmentIdValue)
+            var principalId = ParseId(request.Properties.Principal.Id, "principal.id");
+            var existing = await FindUnique(client.Core.Connections.ListConnectionRoleAssignmentsAsync(connectionId, cancellationToken: cancellationToken),
+                a => a.Principal.Id == principalId, a => a.Id, "connection role assignment");
+            if (existing is { } assignmentId)
             {
-                var assignmentId = ParseId(assignmentIdValue, "id");
                 result = (await client.Core.Connections.UpdateConnectionRoleAssignmentAsync(
                     connectionId,
                     assignmentId,

@@ -28,6 +28,7 @@ public enum ConnectionCredentialType
     Windows,
     WindowsWithoutImpersonation,
     WorkspaceIdentity,
+    OAuth2,
 }
 
 public enum ConnectionEncryptionType
@@ -80,10 +81,10 @@ public class ConnectionDetailsModel
 
     // Not returned by GetConnection (only type/path are echoed back on read), so this is left
     // unset (empty) on the Get path rather than marked as a C#-`required` member.
-    [TypeProperty("The creation method used to create the connection", ObjectTypePropertyFlags.Required)]
+    [TypeProperty("Required for creation only. Omit for updates: Fabric does not return or update the creation method.")]
     public string CreationMethod { get; set; } = string.Empty;
 
-    [TypeProperty("The connection parameters")]
+    [TypeProperty("Creation-only connection parameters. Omit for updates: Fabric does not return or update them.")]
     public ConnectionDetailsParameter[]? Parameters { get; set; }
 
     [TypeProperty("The path of the connection", ObjectTypePropertyFlags.ReadOnly)]
@@ -107,7 +108,7 @@ public class ConnectionBasicCredentials
     [TypeProperty("The username", ObjectTypePropertyFlags.Required)]
     public required string Username { get; set; }
 
-    [TypeProperty("The password", isSecure: true)]
+    [TypeProperty("The password", ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public string? Password { get; set; }
 
     [TypeProperty("The Key Vault reference for the password secret")]
@@ -116,7 +117,7 @@ public class ConnectionBasicCredentials
 
 public class ConnectionKeyCredentials
 {
-    [TypeProperty("The key", isSecure: true)]
+    [TypeProperty("The key", ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public string? Key { get; set; }
 
     [TypeProperty("The Key Vault reference for the key secret")]
@@ -128,10 +129,10 @@ public class ConnectionKeyPairCredentials
     [TypeProperty("The identifier for the key", ObjectTypePropertyFlags.Required)]
     public required string Identifier { get; set; }
 
-    [TypeProperty("The private key based on the PKCS #8 standard", ObjectTypePropertyFlags.Required, isSecure: true)]
+    [TypeProperty("The private key based on the PKCS #8 standard", ObjectTypePropertyFlags.Required | ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public required string PrivateKey { get; set; }
 
-    [TypeProperty("The passphrase for the private key if it is encrypted", isSecure: true)]
+    [TypeProperty("The passphrase for the private key if it is encrypted", ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public string? Passphrase { get; set; }
 }
 
@@ -143,7 +144,7 @@ public class ConnectionServicePrincipalCredentials
     [TypeProperty("The client ID", ObjectTypePropertyFlags.Required)]
     public required string ClientId { get; set; }
 
-    [TypeProperty("The client secret", isSecure: true)]
+    [TypeProperty("The client secret", ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public string? ClientSecret { get; set; }
 
     [TypeProperty("The Key Vault reference for the client secret")]
@@ -152,7 +153,7 @@ public class ConnectionServicePrincipalCredentials
 
 public class ConnectionSharedAccessSignatureCredentials
 {
-    [TypeProperty("The token", isSecure: true)]
+    [TypeProperty("The token", ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public string? Token { get; set; }
 
     [TypeProperty("The Key Vault reference for the SAS token secret")]
@@ -164,13 +165,13 @@ public class ConnectionWindowsCredentials
     [TypeProperty("The username", ObjectTypePropertyFlags.Required)]
     public required string Username { get; set; }
 
-    [TypeProperty("The password", ObjectTypePropertyFlags.Required, isSecure: true)]
+    [TypeProperty("The password", ObjectTypePropertyFlags.Required | ObjectTypePropertyFlags.WriteOnly, isSecure: true)]
     public required string Password { get; set; }
 }
 
 public class ConnectionCredentialDetails
 {
-    [TypeProperty("The credential type", ObjectTypePropertyFlags.Required)]
+    [TypeProperty("The credential type. OAuth2 is supported only when reading an existing connection.", ObjectTypePropertyFlags.Required)]
     public required ConnectionCredentialType CredentialType { get; set; }
 
     [TypeProperty("The connection encryption type. Defaults to NotEncrypted")]
@@ -182,22 +183,22 @@ public class ConnectionCredentialDetails
     [TypeProperty("Whether the connection should skip the test connection during creation and update. Defaults to false")]
     public bool? SkipTestConnection { get; set; }
 
-    [TypeProperty("The basic credentials. Required when credentialType is Basic")]
+    [TypeProperty("The basic credentials. Required when credentialType is Basic", ObjectTypePropertyFlags.WriteOnly)]
     public ConnectionBasicCredentials? Basic { get; set; }
 
-    [TypeProperty("The key credentials. Required when credentialType is Key")]
+    [TypeProperty("The key credentials. Required when credentialType is Key", ObjectTypePropertyFlags.WriteOnly)]
     public ConnectionKeyCredentials? Key { get; set; }
 
-    [TypeProperty("The key pair credentials. Required when credentialType is KeyPair")]
+    [TypeProperty("The key pair credentials. Required when credentialType is KeyPair", ObjectTypePropertyFlags.WriteOnly)]
     public ConnectionKeyPairCredentials? KeyPair { get; set; }
 
-    [TypeProperty("The service principal credentials. Required when credentialType is ServicePrincipal")]
+    [TypeProperty("The service principal credentials. Required when credentialType is ServicePrincipal", ObjectTypePropertyFlags.WriteOnly)]
     public ConnectionServicePrincipalCredentials? ServicePrincipal { get; set; }
 
-    [TypeProperty("The shared access signature credentials. Required when credentialType is SharedAccessSignature")]
+    [TypeProperty("The shared access signature credentials. Required when credentialType is SharedAccessSignature", ObjectTypePropertyFlags.WriteOnly)]
     public ConnectionSharedAccessSignatureCredentials? SharedAccessSignature { get; set; }
 
-    [TypeProperty("The Windows credentials. Required when credentialType is Windows")]
+    [TypeProperty("The Windows credentials. Required when credentialType is Windows", ObjectTypePropertyFlags.WriteOnly)]
     public ConnectionWindowsCredentials? Windows { get; set; }
 }
 
@@ -210,7 +211,7 @@ public class ConnectionIdentifiers
 [ResourceType("Connection")]
 public class Connection : ConnectionIdentifiers
 {
-    [TypeProperty("The Connection display name", ObjectTypePropertyFlags.Required)]
+    [TypeProperty("Connection display name. Must be unique within the connectivity type and, for virtual network connections, gateway.", ObjectTypePropertyFlags.Required)]
     public required string DisplayName { get; set; }
 
     [TypeProperty("The Connection connectivity type", ObjectTypePropertyFlags.Required)]
@@ -225,7 +226,7 @@ public class Connection : ConnectionIdentifiers
     [TypeProperty("Allow this connection to be utilized with on-premises or VNet data gateways. Not applicable when connectivityType is VirtualNetworkGateway")]
     public bool? AllowConnectionUsageInGateway { get; set; }
 
-    [TypeProperty("Allow this connection to be used with items that allow user-controlled code such as Notebook. Not applicable when connectivityType is VirtualNetworkGateway")]
+    [TypeProperty("Allow use with items containing user-controlled code such as notebooks. Cloud connections only; cannot change after creation.")]
     public bool? AllowUsageInUserControlledCode { get; set; }
 
     [TypeProperty("The Connection connection details", ObjectTypePropertyFlags.Required)]

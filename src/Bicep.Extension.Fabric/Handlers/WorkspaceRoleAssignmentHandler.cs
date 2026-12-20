@@ -13,9 +13,11 @@ public sealed class WorkspaceRoleAssignmentHandler : FabricResourceHandlerBase<W
             var workspaceId = ParseId(request.Properties.WorkspaceId, "workspaceId");
             CoreModels.WorkspaceRoleAssignment result;
 
-            if (request.Properties.Id is { } assignmentIdValue)
+            var principalId = ParseId(request.Properties.Principal.Id, "principal.id");
+            var existing = await FindUnique(client.Core.Workspaces.ListWorkspaceRoleAssignmentsAsync(workspaceId, cancellationToken: cancellationToken),
+                a => a.Principal.Id == principalId, a => a.Id, "workspace role assignment");
+            if (existing is { } assignmentId)
             {
-                var assignmentId = ParseId(assignmentIdValue, "id");
                 result = (await client.Core.Workspaces.UpdateWorkspaceRoleAssignmentAsync(
                     workspaceId,
                     assignmentId,

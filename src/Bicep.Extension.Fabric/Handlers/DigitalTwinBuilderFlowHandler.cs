@@ -38,6 +38,7 @@ public sealed class DigitalTwinBuilderFlowHandler : FabricTypedItemHandlerBase<D
                 itemId,
                 new MoveItemRequest { TargetFolderId = ParseGuid(folderId, "folderId") },
                 cancellationToken);
+            return await GetItemAsync(client, workspaceId, itemId, cancellationToken);
         }
 
         return result;

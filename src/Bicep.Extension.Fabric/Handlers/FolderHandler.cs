@@ -13,17 +13,20 @@ public sealed class FolderHandler : FabricResourceHandlerBase<FabricFolder, Fold
             var workspaceId = ParseId(request.Properties.WorkspaceId, "workspaceId");
             Microsoft.Fabric.Api.Core.Models.Folder result;
 
-            if (request.Properties.Id is { } folderIdValue)
+            var parent = ParseOptionalGuid(request.Properties.ParentFolderId, "parentFolderId");
+            var existing = ParseOptionalGuid(request.Properties.Id, "id")
+                ?? await FindUnique(client.Core.Folders.ListFoldersAsync(workspaceId, rootFolderId: parent, recursive: false, cancellationToken: cancellationToken),
+                    f => f.ParentFolderId == parent && string.Equals(f.DisplayName, request.Properties.DisplayName, StringComparison.OrdinalIgnoreCase),
+                    f => f.Id, $"folder '{request.Properties.DisplayName}'");
+            if (existing is { } folderId)
             {
-                var folderId = ParseId(folderIdValue, "id");
-
                 result = (await client.Core.Folders.UpdateFolderAsync(
                     workspaceId,
                     folderId,
                     new UpdateFolderRequest(request.Properties.DisplayName),
                     cancellationToken)).Value;
 
-                if (request.Properties.ParentFolderId is { } parentFolderId)
+                if (request.Properties.ParentFolderId is { } parentFolderId && result.ParentFolderId != parent)
                 {
                     result = (await client.Core.Folders.MoveFolderAsync(
                         workspaceId,

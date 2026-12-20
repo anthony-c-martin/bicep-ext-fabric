@@ -15,12 +15,9 @@ public sealed class DeploymentPipelineRoleAssignmentHandler : FabricResourceHand
         {
             var pipelineId = ParseId(request.Properties.DeploymentPipelineId, "deploymentPipelineId");
 
-            if (request.Properties.Id is { } principalIdValue && principalIdValue == request.Properties.Principal.Id)
+            var principalId = ParseId(request.Properties.Principal.Id, "principal.id");
+            if (await FindAssignmentAsync(client, pipelineId, principalId, cancellationToken) is { } existing)
             {
-                // Principal/role are immutable; nothing to change server-side if the principal is unchanged.
-                var existing = await FindAssignmentAsync(client, pipelineId, ParseId(principalIdValue, "id"), cancellationToken)
-                    ?? throw new ResourceErrorException("NotFound", $"Deployment Pipeline Role Assignment '{principalIdValue}' was not found.", "id");
-
                 return BuildResponse(request.Type, request.ApiVersion, ToProperties(existing, pipelineId));
             }
 

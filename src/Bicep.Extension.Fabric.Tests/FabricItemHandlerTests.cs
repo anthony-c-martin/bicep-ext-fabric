@@ -16,6 +16,7 @@ public sealed class FabricItemHandlerTests
             yield return [typeof(CopyJobHandler), "CopyJob"];
             yield return [typeof(CosmosDBDatabaseHandler), "CosmosDBDatabase"];
             yield return [typeof(DataAgentHandler), "DataAgent"];
+            yield return [typeof(DataBuildToolJobHandler), "DataBuildToolJob"];
             yield return [typeof(DataflowHandler), "Dataflow"];
             yield return [typeof(DataPipelineHandler), "DataPipeline"];
             yield return [typeof(DigitalTwinBuilderHandler), "DigitalTwinBuilder"];
@@ -223,6 +224,8 @@ public sealed class FabricItemHandlerTests
     // and therefore have their own dedicated preview tests below instead of the generic item-handler matrix.
     private static readonly HashSet<Type> NonItemHandlerTypes =
     [
+        typeof(ItemJobHandler),
+        typeof(ItemConnectionsHandler),
         typeof(FolderHandler),
         typeof(DomainHandler),
         typeof(TagHandler),

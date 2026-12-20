@@ -14,7 +14,7 @@ public sealed class LakehouseHandler : FabricTypedItemHandlerBase<Lakehouse, Lak
         {
             Description = properties.Description,
             FolderId = ParseOptionalGuid(properties.FolderId, "folderId"),
-            CreationPayload = new LakehouseSdk.LakehouseCreationPayload(properties.Configuration.EnableSchemas),
+            CreationPayload = properties.Configuration is { } config ? new LakehouseSdk.LakehouseCreationPayload(config.EnableSchemas) : null,
             Definition = properties.Definition is { } definition ? ToSdkDefinition(definition) : null,
         };
 

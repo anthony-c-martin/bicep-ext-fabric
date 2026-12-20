@@ -12,6 +12,9 @@ public class WorkspaceIdentifiers
 [ResourceType("Workspace")]
 public class Workspace : WorkspaceIdentifiers
 {
+    [TypeProperty("Target an existing workspace by ID instead of matching its name.")]
+    public string? ExistingId { get; set; }
+
     [TypeProperty("The workspace display name", ObjectTypePropertyFlags.Required)]
     public required string DisplayName { get; set; }
 
@@ -80,6 +83,12 @@ public class FabricItemIdentifiers
 
 public class FabricItem : FabricItemIdentifiers
 {
+    [TypeProperty("Target a specific item in this workspace, for example when renaming it.")]
+    public string? ExistingId { get; set; }
+
+    [TypeProperty("Move the item to the workspace root. Cannot be combined with folderId.")]
+    public bool? MoveToRoot { get; set; }
+
     [TypeProperty("The item display name", ObjectTypePropertyFlags.Required)]
     public string DisplayName { get; set; } = string.Empty;
 
@@ -113,8 +122,11 @@ public class FabricItemDefinitionPart
     [TypeProperty("The definition part path", ObjectTypePropertyFlags.Required)]
     public required string Path { get; set; }
 
-    [TypeProperty("The base64-encoded definition part payload", ObjectTypePropertyFlags.Required)]
-    public required string Payload { get; set; }
+    [TypeProperty("Base64-encoded definition part. Specify exactly one of payload or content.")]
+    public string? Payload { get; set; }
+
+    [TypeProperty("UTF-8 text to encode as the definition part payload.")]
+    public string? Content { get; set; }
 }
 
 [ResourceType("AnomalyDetector")]
@@ -124,7 +136,7 @@ public class AnomalyDetector : FabricItem;
 public class ApacheAirflowJob : FabricItem;
 
 [ResourceType("CopyJob")]
-public class CopyJob : FabricItem;
+public partial class CopyJob : FabricItem;
 
 [ResourceType("CosmosDBDatabase")]
 public class CosmosDBDatabase : FabricItem;
@@ -136,7 +148,7 @@ public class DataAgent : FabricItem;
 public class Dataflow : FabricItem;
 
 [ResourceType("DataPipeline")]
-public class DataPipeline : FabricItem;
+public partial class DataPipeline : FabricItem;
 
 [ResourceType("DigitalTwinBuilder")]
 public class DigitalTwinBuilder : FabricItem;
@@ -156,8 +168,8 @@ public class KQLQueryset : FabricItem;
 [ResourceType("Lakehouse")]
 public class Lakehouse : FabricItem
 {
-    [TypeProperty("Lakehouse creation configuration", ObjectTypePropertyFlags.Required)]
-    public required LakehouseConfiguration Configuration { get; set; }
+    [TypeProperty("Lakehouse creation configuration. Cannot be combined with definition.")]
+    public LakehouseConfiguration? Configuration { get; set; }
 
     [TypeProperty("OneLake path to the Lakehouse files directory", ObjectTypePropertyFlags.ReadOnly)]
     public string? OneLakeFilesPath { get; set; }
@@ -232,6 +244,12 @@ public class SemanticModel : FabricItem;
 
 public class Configuration
 {
-    [TypeProperty("A Microsoft Entra access token for the Fabric API", ObjectTypePropertyFlags.Required, isSecure: true)]
-    public required string AccessToken { get; set; }
+    [TypeProperty("A Microsoft Entra access token for the Fabric API. Omit to use DefaultAzureCredential.", isSecure: true)]
+    public string? AccessToken { get; set; }
+
+    [TypeProperty("Use DefaultAzureCredential. Defaults to true when accessToken is omitted.")]
+    public bool? UseDefaultAzureCredential { get; set; }
+
+    [TypeProperty("Fetch public item definitions on reads for supported items. Defaults to false.")]
+    public bool? IncludeDefinitions { get; set; }
 }

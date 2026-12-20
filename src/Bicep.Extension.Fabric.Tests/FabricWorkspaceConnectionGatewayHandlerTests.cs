@@ -230,7 +230,7 @@ public sealed class FabricWorkspaceConnectionGatewayHandlerTests
     }
 
     [TestMethod]
-    public async Task Connection_preview_preserves_connection_and_credential_details()
+    public async Task Connection_preview_preserves_connection_metadata_but_not_credentials()
     {
         var handler = new ConnectionHandler();
 
@@ -260,7 +260,7 @@ public sealed class FabricWorkspaceConnectionGatewayHandlerTests
         Assert.AreEqual("FTP", properties.GetProperty("connectionDetails").GetProperty("type").GetString());
         Assert.AreEqual("server", properties.GetProperty("connectionDetails").GetProperty("parameters")[0].GetProperty("name").GetString());
         Assert.AreEqual("basic", properties.GetProperty("credentialDetails").GetProperty("credentialType").GetString());
-        Assert.AreEqual("user", properties.GetProperty("credentialDetails").GetProperty("basic").GetProperty("username").GetString());
+        Assert.IsFalse(properties.GetProperty("credentialDetails").TryGetProperty("basic", out var basic) && basic.ValueKind != JsonValueKind.Null);
     }
 
     [TestMethod]

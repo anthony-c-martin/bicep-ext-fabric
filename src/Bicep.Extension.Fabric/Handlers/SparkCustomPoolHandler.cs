@@ -13,9 +13,11 @@ public sealed class SparkCustomPoolHandler : FabricResourceHandlerBase<SparkCust
             var workspaceId = ParseId(request.Properties.WorkspaceId, "workspaceId");
             SparkModels.CustomPool result;
 
-            if (request.Properties.Id is { } poolIdValue)
+            var existing = ParseOptionalGuid(request.Properties.Id, "id")
+                ?? await FindUnique(client.Spark.CustomPools.ListWorkspaceCustomPoolsAsync(workspaceId, cancellationToken: cancellationToken),
+                    p => string.Equals(p.Name, request.Properties.Name, StringComparison.OrdinalIgnoreCase), p => p.Id, "Spark custom pool");
+            if (existing is { } poolId)
             {
-                var poolId = ParseId(poolIdValue, "id");
                 var update = new SparkModels.UpdateCustomPoolRequest
                 {
                     Name = request.Properties.Name,

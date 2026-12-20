@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <PackageReference Include="Azure.Bicep.Local.Extension" Version="0.50.24" />
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Microsoft.Fabric.Api" Version="2.20.0" />
   </ItemGroup>
 </Project>

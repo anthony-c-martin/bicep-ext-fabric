@@ -12,9 +12,14 @@ public sealed class TagHandler : FabricResourceHandlerBase<Tag, TagIdentifiers>
         {
             AdminModels.Tag result;
 
-            if (request.Properties.Id is { } tagIdValue)
+            var scope = ToSdkScope(request.Properties.Scope);
+            var existing = ParseOptionalGuid(request.Properties.Id, "id")
+                ?? await FindUnique(client.Admin.Tags.ListTagsAsync(cancellationToken: cancellationToken),
+                    t => string.Equals(t.DisplayName, request.Properties.DisplayName, StringComparison.OrdinalIgnoreCase)
+                        && (t.Scope as AdminModels.DomainTagScope)?.DomainId == (scope as AdminModels.DomainTagScope)?.DomainId,
+                    t => t.Id, "tag in this scope");
+            if (existing is { } tagId)
             {
-                var tagId = ParseId(tagIdValue, "id");
                 result = (await client.Admin.Tags.UpdateTagAsync(
                     tagId,
                     new AdminModels.UpdateTagRequest(request.Properties.DisplayName),
@@ -24,7 +29,7 @@ public sealed class TagHandler : FabricResourceHandlerBase<Tag, TagIdentifiers>
             {
                 var create = new AdminModels.CreateTagsRequest([new AdminModels.CreateTagRequest(request.Properties.DisplayName)])
                 {
-                    Scope = ToSdkScope(request.Properties.Scope),
+                    Scope = scope,
                 };
 
                 var response = (await client.Admin.Tags.BulkCreateTagsAsync(create, cancellationToken)).Value;
